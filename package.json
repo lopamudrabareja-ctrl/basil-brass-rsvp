@@ -1,0 +1,22 @@
+{
+  "name": "basil-brass-rsvp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "@upstash/redis": "1.41.1",
+    "imapflow": "1.7.8",
+    "mailparser": "3.15.1",
+    "next": "15.5.29",
+    "nodemailer": "6.10.1",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "xlsx": "0.18.5"
+  }
+}
