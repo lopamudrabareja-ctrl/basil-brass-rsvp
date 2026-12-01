@@ -8,7 +8,8 @@ import { createRun, handleReply, tickRun, matchReply, reportInvalidFile, adjustS
 let t0 = 1_000_000_000_000;
 const clock = { t: t0 };
 const sent = [];
-const deps = { send: async (m) => { sent.push(m); return { ok: true }; }, parse: async (x) => ruleParse(x), now: () => clock.t };
+let mid = 0;
+const deps = { send: async (m) => { sent.push(m); return { ok: true, messageId: `<m${++mid}@test>` }; }, parse: async (x) => ruleParse(x), now: () => clock.t };
 const reset = () => { sent.length = 0; clock.t = t0; };
 const min = (n) => { clock.t += n * 60000; };
 
@@ -113,6 +114,14 @@ test('12 host can cancel a seat and promote from the waitlist', async () => {
   assert.ok(sent.find((m) => m.to === 'g002@example.com' && /seat opened up/.test(m.subject)));
   assert.ok(sent.find((m) => m.subject === '[EV-01] Final headcount (updated)'));
   assert.equal((await adjustSeat(run, 'G001', 'cancel', deps)).ok, false);
+});
+test('13 reply from an unknown address is matched by email thread', async () => {
+  const run = await start([G('G001'), G('G002')]);
+  const inviteId = run.guests.find((g) => g.guest_id === 'G002').msgIds[0];
+  assert.equal(matchReply([run], 'robot@other.com', 'Re: [EV-01] hi', []), null);
+  const m = matchReply([run], 'robot@other.com', 'Re: [EV-01] hi', [`<${inviteId}>`]);
+  assert.equal(m.guest.guest_id, 'G002');
+  assert.equal(matchReply([run], 'g001@example.com', 'x', []).guest.guest_id, 'G001');
 });
 
 let fail = 0;
