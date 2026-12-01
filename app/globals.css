@@ -72,3 +72,13 @@ pre { background: #14241a; color: #d9ecde; border-radius: 10px; padding: 14px; f
 .ev code { display: block; margin-top: 4px; background: #f6f2e6; border-radius: 6px; padding: 5px 8px; font-size: 12px; color: #4b4a3a; word-break: break-all; }
 .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
 @media (max-width: 600px) { .hero h1 { font-size: 26px; } .timer { text-align: left; } .ev { grid-template-columns: 1fr; gap: 2px; } }
+
+.note { border-radius: 10px; padding: 10px 14px; margin-top: 8px; font-size: 14px; border-left: 4px solid; }
+.note.bad { background: #fdf1f0; border-color: var(--bad); color: #6b1a12; }
+.note.warn { background: #fdf6e7; border-color: var(--warn); color: #6b4a0e; }
+.note.info { background: #eef4fb; border-color: var(--info); color: #1f3f69; }
+.slider { display: block; font-size: 14px; color: var(--muted); } .slider input { width: 100%; margin-top: 8px; accent-color: var(--basil-2); }
+.btn.sm { padding: 5px 11px; font-size: 12px; border-radius: 7px; }
+.badge.ATTENDING { background: #e4f3ea; color: var(--ok); } .badge.DECLINED { background: #fdecea; color: var(--bad); }
+.badge.WAITLISTED { background: #fdf3dc; color: var(--warn); } .badge.NO_REPLY { background: #eef0f2; color: #667; }
+a.btn { text-decoration: none; display: inline-block; }

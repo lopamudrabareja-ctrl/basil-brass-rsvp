@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import { cleanReply } from '../lib/inbox.js';
 import { parseRoster } from '../lib/validate.js';
 import { ruleParse } from '../lib/ai.js';
-import { createRun, handleReply, tickRun, matchReply, reportInvalidFile } from '../lib/engine.js';
+import { createRun, handleReply, tickRun, matchReply, reportInvalidFile, adjustSeat } from '../lib/engine.js';
 
 let t0 = 1_000_000_000_000;
 const clock = { t: t0 };
@@ -98,6 +98,21 @@ test('10 same file twice = two runs', async () => {
 });
 test('11 quoted Gmail history is stripped', async () => {
   assert.equal(cleanReply('yes\n\nOn Tue, 1 Dec 2026 at 12:21, B <\nx@gmail.com> wrote:\n> hi'), 'yes');
+});
+test('12 host can cancel a seat and promote from the waitlist', async () => {
+  const run = await start([G('G001'), G('G002')], ['EV-01', 'Dinner', 3, 'host@example.com', 15, 45]);
+  await reply(run, 'G001', 'Yes, bringing my wife, she is vegetarian'); min(1);
+  await reply(run, 'G002', 'Yes, with my husband, he is vegan');
+  min(60); await tickRun(run, deps);
+  assert.match(finalMail().text, /G001 \| ATTENDING \| 2/); assert.match(finalMail().text, /G002 \| WAITLISTED \| 0/);
+  let r = await adjustSeat(run, 'G002', 'promote', deps);
+  assert.equal(r.ok, false); assert.match(r.error, /Not enough room/);
+  r = await adjustSeat(run, 'G001', 'cancel', deps); assert.ok(r.ok); assert.equal(run.report.total, 0);
+  r = await adjustSeat(run, 'G002', 'promote', deps); assert.ok(r.ok);
+  assert.equal(run.report.total, 2); assert.deepEqual(run.report.dietary, { Vegan: 1 });
+  assert.ok(sent.find((m) => m.to === 'g002@example.com' && /seat opened up/.test(m.subject)));
+  assert.ok(sent.find((m) => m.subject === '[EV-01] Final headcount (updated)'));
+  assert.equal((await adjustSeat(run, 'G001', 'cancel', deps)).ok, false);
 });
 
 let fail = 0;

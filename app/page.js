@@ -2,6 +2,8 @@
 import { useEffect, useState, useCallback } from 'react';
 
 const STATE_LABEL = { none: 'No reply', attending: 'Attending', declined: 'Declined', unclear: 'Unclear', unclear_final: 'Unclear' };
+const ALLERGY = /allerg|nut|gluten|celiac|coeliac|shellfish|lactose|dairy|egg|soy|sesame/i;
+const REPORT_LABEL = { ATTENDING: 'Attending', DECLINED: 'Declined', WAITLISTED: 'Waitlisted', NO_REPLY: 'No reply' };
 const fmt = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 export default function Home() {
@@ -15,6 +17,8 @@ export default function Home() {
   const [text, setText] = useState('');
   const [last, setLast] = useState(null);
   const [now, setNow] = useState(Date.now());
+  const [showRate, setShowRate] = useState(70);
+  const [seatMsg, setSeatMsg] = useState(null);
 
   const load = useCallback(async (id) => {
     try {
@@ -60,6 +64,14 @@ export default function Home() {
     if (!run || !confirm('Close the RSVP window now? Final emails will be sent.')) return;
     await fetch(`/api/runs/${run.id}/close`, { method: 'POST' }); load(run.id);
   }
+  async function seatAction(guest_id, action) {
+    const verb = action === 'cancel' ? 'Cancel the seats for' : 'Promote from the waitlist:';
+    if (!confirm(`${verb} ${guest_id}? An updated headcount is emailed to the host${action === 'promote' ? ' and the guest is told they are confirmed' : ''}.`)) return;
+    const r = await fetch(`/api/runs/${run.id}/seat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guest_id, action }) });
+    const j = await r.json();
+    setSeatMsg(j.ok ? { ok: true, text: j.optedOutNote || 'Done. Updated headcount sent to the host.' } : { ok: false, text: (j.errors || ['Failed']).join(' ') });
+    load(run.id);
+  }
   function pick(id) { setSel(id); setLast(null); load(id); }
 
   const left = run ? Math.max(0, Math.round((run.closeAt - now) / 1000)) : 0;
@@ -68,6 +80,24 @@ export default function Home() {
   const cap = run?.event.venue_capacity || 0;
   const replied = run ? run.guests.filter((g) => g.response !== 'none').length : 0;
   const reminders = run ? run.guests.reduce((n, g) => n + g.remindersSent, 0) : 0;
+  const lineOf = (id) => run?.report?.lines.find((l) => l.guest_id === id);
+  const pending = run ? run.guests.filter((g) => (g.response === 'none' || g.response === 'unclear') && !g.optedOut).length : 0;
+  const expectedExtra = Math.round((pending * showRate) / 100);
+  const recommended = Math.min(cap, seats + expectedExtra);
+  const attention = [];
+  if (run) {
+    for (const g of run.guests) {
+      const diets = g.dietary.map((d) => d.label).filter((l) => ALLERGY.test(l));
+      if (open && g.vip && g.response === 'none') attention.push({ tone: 'bad', text: `VIP ${g.name} (${g.guest_id}) has not replied. The host will be escalated at close; consider a personal call now.` });
+      if (open && g.response === 'unclear') attention.push({ tone: 'warn', text: `${g.name} (${g.guest_id}) gave an unclear answer. One clarification was sent; unanswered counts as not attending.` });
+      if (diets.length && g.response === 'attending') attention.push({ tone: 'bad', text: `${g.name} (${g.guest_id}) has an allergy (${diets.join(', ')}). Tell the caterer; allergies are safety-critical.` });
+      if (g.optedOut) attention.push({ tone: 'info', text: `${g.name} (${g.guest_id}) asked not to be emailed again. Contact them personally if needed.` });
+    }
+    const failed = run.log.filter((l) => l.type === 'email' && !l.ok).length;
+    if (failed) attention.push({ tone: 'bad', text: `${failed} email(s) failed to send. Check the Activity log for the reason.` });
+    const waiting = run.report ? run.report.lines.filter((l) => l.status === 'WAITLISTED').length : 0;
+    if (waiting) attention.push({ tone: 'warn', text: `${waiting} guest(s) are waitlisted. If a seat frees up, promote one below.` });
+  }
   const reportText = run?.report
     ? `${run.report.lines.map((l) => `${l.guest_id} | ${l.status} | ${l.count}`).join('\n')}\n\nTotal headcount: ${run.report.total}\n\nDietary requirements:\n${Object.entries(run.report.dietary).map(([k, v]) => `${k}: ${v}`).join('\n') || 'None'}`
     : '';
@@ -144,23 +174,65 @@ export default function Home() {
             </section>
 
             <section className="card">
+              <h2>Needs your attention</h2>
+              <p className="sub">Things a host would otherwise have to hunt for.</p>
+              {attention.length === 0 && <div className="empty">Nothing needs attention right now.</div>}
+              {attention.map((a, i) => <div key={i} className={`note ${a.tone}`}>{a.text}</div>)}
+            </section>
+
+            <section className="card">
+              <h2>Catering planner</h2>
+              {open ? (
+                <>
+                  <p className="sub">What to tell the caterer if you had to decide now. Final numbers come from the report when the window closes.</p>
+                  <div className="stats">
+                    <div className="stat"><b>{seats}</b><span>Confirmed seats</span></div>
+                    <div className="stat"><b>{pending}</b><span>Guests still pending</span></div>
+                    <div className="stat"><b>+{expectedExtra}</b><span>Expected from pending</span></div>
+                    <div className="stat"><b>{recommended}</b><span>Suggested guarantee (max {cap})</span></div>
+                  </div>
+                  <label className="slider">Assume <b>{showRate}%</b> of pending guests say yes
+                    <input type="range" min="0" max="100" step="5" value={showRate} onChange={(e) => setShowRate(Number(e.target.value))} />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <p className="sub">Final numbers for the caterer.</p>
+                  <div className="stats">
+                    <div className="stat"><b>{run.report?.total ?? 0}</b><span>Seated headcount</span></div>
+                    <div className="stat"><b>{Math.max(0, cap - (run.report?.total ?? 0))}</b><span>Seats still free</span></div>
+                    <div className="stat"><b>{Object.keys(run.report?.dietary || {}).length}</b><span>Dietary types</span></div>
+                  </div>
+                </>
+              )}
+              <div className="actions" style={{ marginTop: 12 }}>
+                <a className="btn ghost" href={`/api/runs/${run.id}/export`}>Download CSV</a>
+              </div>
+            </section>
+
+            <section className="card">
               <h2>Guests</h2>
               <div className="tablewrap">
                 <table>
-                  <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Plus-ones</th><th>Dietary</th><th>Reminders</th><th>Opted out</th></tr></thead>
+                  <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Plus-ones</th><th>Dietary</th><th>Reminders</th><th>Opted out</th>{run.report && <th>Host action</th>}</tr></thead>
                   <tbody>{run.guests.map((g) => (
                     <tr key={g.guest_id}>
                       <td><b>{g.guest_id}</b></td>
                       <td>{g.name}{g.vip && <span className="vip">VIP</span>}</td>
-                      <td><span className={`badge ${g.response}`}>{STATE_LABEL[g.response] || g.response}</span></td>
+                      <td>{lineOf(g.guest_id) ? <span className={`badge ${lineOf(g.guest_id).status}`}>{REPORT_LABEL[lineOf(g.guest_id).status]}{lineOf(g.guest_id).count ? ` · ${lineOf(g.guest_id).count} seat(s)` : ''}</span> : <span className={`badge ${g.response}`}>{STATE_LABEL[g.response] || g.response}</span>}</td>
                       <td>{g.plusOnes}</td>
                       <td>{g.dietary.map((d) => `${d.label} ×${d.count}`).join(', ') || '—'}</td>
                       <td>{g.remindersSent} / 2</td>
                       <td>{g.optedOut ? 'Yes' : '—'}</td>
+                      {run.report && <td>
+                        {lineOf(g.guest_id)?.status === 'ATTENDING' && <button className="btn danger sm" onClick={() => seatAction(g.guest_id, 'cancel')}>Cancel seat</button>}
+                        {lineOf(g.guest_id)?.status === 'WAITLISTED' && <button className="btn sm" onClick={() => seatAction(g.guest_id, 'promote')}>Promote</button>}
+                      </td>}
                     </tr>
                   ))}</tbody>
                 </table>
               </div>
+              {seatMsg && <div className={`alert ${seatMsg.ok ? 'okk' : 'err'}`}>{seatMsg.text}</div>}
             </section>
 
             {run.report && (

@@ -1,0 +1,33 @@
+# Basil & Brass RSVP Agent
+
+Live app: https://basil-brass-rsvp-chi.vercel.app
+
+An agent that runs an event's RSVP by email, end to end. The host uploads one Excel guest list. The app invites every guest, reads free-text replies with Gemini, sends reminders and one clarification, seats people with plain code (not AI), and emails the host a final headcount.
+
+## The problem it solves
+Planners chase RSVPs across email, WhatsApp and spreadsheets, then must give a caterer a final headcount by a deadline. Guests reply in free text ("yes, bringing my wife, she's vegetarian"), VIPs go quiet, capacity is tight, and a wrong count costs money or leaves someone without a seat. Most RSVP tools collect responses and stop; this one produces the decision (who is seated, who is waitlisted, what to tell the caterer).
+
+## How it works
+Excel in -> invites out -> guests reply -> Gemini reads each reply -> code applies the rules -> host gets one clean report.
+
+- **Validation first.** A broken file returns HTTP 400 with every problem listed, emails the host (when the host email is valid), and sends nothing to guests.
+- **AI reads, code decides.** Gemini returns `{intent, plus_ones, dietary, opt_out}`; the output is sanitised. If the AI fails, a rule-based fallback runs, so the app never crashes. Seat allocation, reminders and the report are deterministic code.
+- **Rules implemented:** one invite per guest; max 2 reminders before close; none to guests who declined or opted out; exactly one clarification for "maybe"; plus-ones take seats; over capacity -> VIPs first, then reply order, rest WAITLISTED with a waitlist email; an unanswered VIP triggers `[EV-01] ESCALATION [G004]` to the host; only guests and the host are ever emailed (never the caterer); every subject starts with `[EVENT_ID]`.
+- **Final email:** subject `[EV-01] Final headcount`, one `ID | STATUS | seats` line per guest in roster order, `Total headcount`, and a dietary summary of seated guests.
+
+## Host tools beyond the brief (manual, never change the graded emails)
+- **Needs attention:** VIPs not replied, unclear replies, allergies called out separately, opt-outs, failed sends.
+- **Catering planner:** confirmed vs pending seats and a suggested guarantee from an adjustable show-up rate.
+- **Cancel a seat / promote from the waitlist** after close (host-triggered; sends an updated headcount and tells the promoted guest).
+- **CSV export** of the final report.
+
+## Stack
+Next.js 15 (App Router) on Vercel, Gmail SMTP/IMAP, Gemini, Upstash Redis. `GET /api/tick` does all timed work (reply polling, reminders, closing) and is called every minute by cron-job.org; the dashboard also polls it while open.
+
+## Run it
+```
+npm install
+npm test        # logic tests with fake mail, AI and clock
+npm run build
+```
+Env vars: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `GEMINI_API_KEY`, and `KV_REST_API_URL` / `KV_REST_API_TOKEN` (added by Upstash). Without mail credentials it runs in dry-run mode.
