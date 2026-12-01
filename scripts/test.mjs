@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
+import { cleanReply } from '../lib/inbox.js';
 import { parseRoster } from '../lib/validate.js';
 import { ruleParse } from '../lib/ai.js';
 import { createRun, handleReply, tickRun, matchReply, reportInvalidFile } from '../lib/engine.js';
@@ -94,6 +95,9 @@ test('10 same file twice = two runs', async () => {
   const a = await start([G('G001')]); clock.t += 5; const b = await start([G('G001')]);
   assert.notEqual(a.id, b.id);
   assert.equal(matchReply([a, b], 'g001@example.com', 'Re: [EV-01] x').run.id, b.id);
+});
+test('11 quoted Gmail history is stripped', async () => {
+  assert.equal(cleanReply('yes\n\nOn Tue, 1 Dec 2026 at 12:21, B <\nx@gmail.com> wrote:\n> hi'), 'yes');
 });
 
 let fail = 0;
