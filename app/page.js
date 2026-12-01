@@ -1,9 +1,8 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
 
-const card = { background: '#fff', border: '1px solid #e3dccb', borderRadius: 8, padding: 16, marginBottom: 16 };
-const btn = { padding: '8px 14px', border: 0, borderRadius: 6, background: '#2f5d3a', color: '#fff', cursor: 'pointer', marginRight: 8 };
-const th = { textAlign: 'left', borderBottom: '1px solid #ddd', padding: 4 };
+const STATE_LABEL = { none: 'No reply', attending: 'Attending', declined: 'Declined', unclear: 'Unclear', unclear_final: 'Unclear' };
+const fmt = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 export default function Home() {
   const [runs, setRuns] = useState([]);
@@ -11,6 +10,7 @@ export default function Home() {
   const [run, setRun] = useState(null);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [fileName, setFileName] = useState('');
   const [gid, setGid] = useState('');
   const [text, setText] = useState('');
   const [last, setLast] = useState(null);
@@ -44,8 +44,7 @@ export default function Home() {
     setBusy(true); setResult(null);
     const fd = new FormData(); fd.append('file', f);
     try {
-      const r = await fetch('/api/upload', { method: 'POST', body: fd });
-      const j = await r.json();
+      const j = await (await fetch('/api/upload', { method: 'POST', body: fd })).json();
       setResult(j);
       if (j.ok) { setSel(j.run_id); await load(j.run_id); }
     } catch (err) { setResult({ ok: false, errors: [String(err)] }); }
@@ -53,103 +52,158 @@ export default function Home() {
   }
 
   async function simulate() {
-    if (!run || !gid) return;
+    if (!run || !gid || !text.trim()) return;
     const r = await fetch(`/api/runs/${run.id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guest_id: gid, text }) });
     setLast(await r.json()); setText(''); load(run.id);
   }
   async function closeNow() {
-    if (!run) return;
+    if (!run || !confirm('Close the RSVP window now? Final emails will be sent.')) return;
     await fetch(`/api/runs/${run.id}/close`, { method: 'POST' }); load(run.id);
   }
+  function pick(id) { setSel(id); setLast(null); load(id); }
 
   const left = run ? Math.max(0, Math.round((run.closeAt - now) / 1000)) : 0;
+  const open = run?.status === 'open';
+  const seats = run ? run.guests.filter((g) => g.response === 'attending').reduce((n, g) => n + 1 + g.plusOnes, 0) : 0;
+  const cap = run?.event.venue_capacity || 0;
+  const replied = run ? run.guests.filter((g) => g.response !== 'none').length : 0;
+  const reminders = run ? run.guests.reduce((n, g) => n + g.remindersSent, 0) : 0;
+  const reportText = run?.report
+    ? `${run.report.lines.map((l) => `${l.guest_id} | ${l.status} | ${l.count}`).join('\n')}\n\nTotal headcount: ${run.report.total}\n\nDietary requirements:\n${Object.entries(run.report.dietary).map(([k, v]) => `${k}: ${v}`).join('\n') || 'None'}`
+    : '';
 
   return (
-    <main style={{ maxWidth: 1000, margin: '0 auto', padding: 20 }}>
-      <h1>Basil &amp; Brass RSVP Agent</h1>
-      <p>Upload a guest list. The agent emails guests, reads replies with AI, follows up, seats people by rules, and emails the host a final headcount.</p>
+    <>
+      <header className="hero">
+        <div className="wrap">
+          <div className="brand"><div className="mark">B</div><b>Basil &amp; Brass Events</b></div>
+          <h1>RSVPs that run themselves</h1>
+          <p>Upload your guest list. The agent emails every guest, reads their replies, follows up, seats people by the rules, and sends you a clean final headcount.</p>
+          <div className="steps"><span><i>1</i>Upload list</span><span><i>2</i>Guests reply by email</span><span><i>3</i>AI reads, code decides</span><span><i>4</i>Final headcount to host</span></div>
+        </div>
+      </header>
 
-      <section style={card}>
-        <h2>Upload guest list</h2>
-        <form onSubmit={upload}>
-          <input type="file" name="file" accept=".xlsx" /> <button style={btn} disabled={busy}>{busy ? 'Working...' : 'Upload'}</button>
-          <a href="/BasilBrass_Input_Template.xlsx">Download sample template</a>
-        </form>
-        {result && !result.ok && (
-          <div style={{ color: '#a00', marginTop: 12 }}>
-            <b>Upload rejected. No guest emails were sent{result.host_notified ? ' (host was notified by email)' : ''}.</b>
-            <ul>{(result.errors || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
-          </div>
-        )}
-        {result && result.ok && (
-          <div style={{ color: '#2f5d3a', marginTop: 12 }}>
-            <b>Run started:</b> {result.run_id}. {result.guests} guests, {result.invites_sent} invites sent, {result.invites_failed} failed. Closes {new Date(result.close_at).toLocaleTimeString()}.
-            {result.warnings?.length > 0 && <ul style={{ color: '#a60' }}>{result.warnings.map((x, i) => <li key={i}>{x}</li>)}</ul>}
-          </div>
-        )}
-      </section>
-
-      <section style={card}>
-        <h2>Runs</h2>
-        {runs.length === 0 && <p>No runs yet.</p>}
-        {runs.map((r) => (
-          <div key={r.id}><a href="#" onClick={(e) => { e.preventDefault(); setSel(r.id); load(r.id); }} style={{ fontWeight: r.id === sel ? 700 : 400 }}>{r.id}</a> · {r.event_name} · {r.status} · {r.replied}/{r.guests} replied</div>
-        ))}
-      </section>
-
-      {run && (
-        <>
-          <section style={card}>
-            <h2>{run.event.event_id}: {run.event.event_name}</h2>
-            <p>Capacity {run.event.venue_capacity} · host {run.event.host_email} · reminders every {run.event.reminder_gap_minutes} min · status <b>{run.status}</b>
-              {run.status === 'open' && <> · closes in {Math.floor(left / 60)}m {left % 60}s</>}</p>
-            <button style={btn} onClick={tick}>Check inbox / run timers now</button>
-            <button style={{ ...btn, background: '#8a3b12' }} onClick={closeNow} disabled={run.status !== 'open'}>Close window now</button>
-          </section>
-
-          <section style={card}>
-            <h3>Guests</h3>
-            <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
-              <thead><tr>{['ID', 'Name', 'VIP', 'State', '+1', 'Dietary', 'Reminders', 'Opted out'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
-              <tbody>{run.guests.map((g) => (
-                <tr key={g.guest_id}><td>{g.guest_id}</td><td>{g.name}</td><td>{g.vip ? 'Yes' : ''}</td><td>{g.response}</td><td>{g.plusOnes}</td><td>{g.dietary.map((d) => `${d.label}:${d.count}`).join(', ')}</td><td>{g.remindersSent}</td><td>{g.optedOut ? 'Yes' : ''}</td></tr>
-              ))}</tbody>
-            </table>
-          </section>
-
-          <section style={card}>
-            <h3>Simulate a guest reply</h3>
-            <select value={gid} onChange={(e) => setGid(e.target.value)}>
-              <option value="">Pick guest</option>
-              {run.guests.map((g) => <option key={g.guest_id} value={g.guest_id}>{g.guest_id} {g.name}</option>)}
-            </select>{' '}
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Yes, bringing my wife, she's vegetarian" style={{ width: 360 }} />{' '}
-            <button style={btn} onClick={simulate}>Send reply</button>
-            {last && <pre style={{ background: '#f3f0e6', padding: 8, overflow: 'auto' }}>{JSON.stringify(last, null, 2)}</pre>}
-          </section>
-
-          {run.report && (
-            <section style={card}>
-              <h3>Final report</h3>
-              <pre style={{ background: '#f3f0e6', padding: 8 }}>{run.report.lines.map((l) => `${l.guest_id} | ${l.status} | ${l.count}`).join('\n')}{`\n\nTotal headcount: ${run.report.total}\n\nDietary requirements:\n`}{Object.entries(run.report.dietary).map(([k, v]) => `${k}: ${v}`).join('\n') || 'None'}</pre>
-            </section>
-          )}
-
-          <section style={card}>
-            <h3>Email / reply log</h3>
-            <div style={{ maxHeight: 420, overflow: 'auto', fontSize: 13 }}>
-              {[...run.log].reverse().map((l, i) => (
-                <div key={i} style={{ borderBottom: '1px solid #eee', padding: '4px 0' }}>
-                  <small>{new Date(l.at).toLocaleTimeString()}</small>{' '}
-                  {l.type === 'email' && <span><b>EMAIL {l.kind}</b> to {l.to} {l.ok ? '' : '(FAILED)'}{l.dryRun ? ' (dry run)' : ''}: {l.subject}</span>}
-                  {l.type === 'reply' && <span><b>REPLY {l.guest_id}</b>: &ldquo;{l.text}&rdquo; <code>{JSON.stringify(l.parsed)}</code></span>}
-                  {(l.type === 'info' || l.type === 'error') && <span>{l.message}</span>}
-                </div>
-              ))}
+      <main className="wrap">
+        <section className="card">
+          <h2>Upload guest list</h2>
+          <p className="sub">An .xlsx with a <b>Guests</b> sheet and an <b>Event</b> sheet. Problems are reported here and emailed to the host; no guest is contacted until the file is valid.</p>
+          <form onSubmit={upload} className="drop">
+            <input type="file" name="file" accept=".xlsx" onChange={(e) => setFileName(e.target.files[0]?.name || '')} />
+            <button className="btn" disabled={busy}>{busy ? 'Sending invites…' : 'Upload & start'}</button>
+            <a className="link" href="/BasilBrass_Input_Template.xlsx">Download sample template</a>
+          </form>
+          {result && !result.ok && (
+            <div className="alert err">
+              <b>Upload rejected. No guest emails were sent{result.host_notified ? ' (the host was notified by email)' : ''}.</b>
+              <ul>{(result.errors || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
-          </section>
-        </>
-      )}
-    </main>
+          )}
+          {result && result.ok && (
+            <div className="alert okk">
+              <b>Run started: {result.run_id}</b><br />
+              {result.guests} guests · {result.invites_sent} invites sent · {result.invites_failed} failed · closes {new Date(result.close_at).toLocaleTimeString()}
+              {result.warnings?.length > 0 && <div className="alert warn"><ul>{result.warnings.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+            </div>
+          )}
+        </section>
+
+        <section className="card">
+          <h2>Runs</h2>
+          <p className="sub">Each upload is its own run. Select one to follow it.</p>
+          {runs.length === 0 && <div className="empty">No runs yet. Upload a guest list above.</div>}
+          <div className="chips">
+            {runs.map((r) => (
+              <button key={r.id} className={`chip ${r.id === sel ? 'on' : ''}`} onClick={() => pick(r.id)}>
+                <span className={`dot ${r.status === 'open' ? '' : 'closed'}`} />{r.id}<span style={{ color: '#6b7568' }}>· {r.event_name} · {r.replied}/{r.guests} replied</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {run && (
+          <>
+            <section className="card">
+              <div className="head">
+                <div>
+                  <h2>{run.event.event_name}</h2>
+                  <p className="sub" style={{ margin: '4px 0 0' }}>{run.event.event_id} · host {run.event.host_email} · reminders every {run.event.reminder_gap_minutes} min · {run.id}</p>
+                  <span className={`pill ${open ? 'open' : 'closed'}`} style={{ marginTop: 10 }}>{open ? 'Open for RSVPs' : 'Closed'}</span>
+                </div>
+                {open && <div className="timer"><small>Closes in</small>{String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}</div>}
+              </div>
+              <div className="stats">
+                <div className="stat"><b>{run.guests.length}</b><span>Guests invited</span></div>
+                <div className="stat"><b>{replied}</b><span>Replied</span></div>
+                <div className="stat"><b>{seats} / {cap}</b><span>Seats claimed</span><div className="bar"><div style={{ width: `${Math.min(100, cap ? (seats / cap) * 100 : 0)}%` }} /></div></div>
+                <div className="stat"><b>{reminders}</b><span>Reminders sent</span></div>
+              </div>
+              <div className="actions">
+                <button className="btn ghost" onClick={tick}>Check inbox &amp; run timers now</button>
+                <button className="btn danger" onClick={closeNow} disabled={!open}>Close window now (demo)</button>
+              </div>
+            </section>
+
+            <section className="card">
+              <h2>Guests</h2>
+              <div className="tablewrap">
+                <table>
+                  <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Plus-ones</th><th>Dietary</th><th>Reminders</th><th>Opted out</th></tr></thead>
+                  <tbody>{run.guests.map((g) => (
+                    <tr key={g.guest_id}>
+                      <td><b>{g.guest_id}</b></td>
+                      <td>{g.name}{g.vip && <span className="vip">VIP</span>}</td>
+                      <td><span className={`badge ${g.response}`}>{STATE_LABEL[g.response] || g.response}</span></td>
+                      <td>{g.plusOnes}</td>
+                      <td>{g.dietary.map((d) => `${d.label} ×${d.count}`).join(', ') || '—'}</td>
+                      <td>{g.remindersSent} / 2</td>
+                      <td>{g.optedOut ? 'Yes' : '—'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </section>
+
+            {run.report && (
+              <section className="card">
+                <h2>Final report</h2>
+                <p className="sub">Exactly what the host receives, with subject <b>[{run.event.event_id}] Final headcount</b>.</p>
+                <pre>{reportText}</pre>
+              </section>
+            )}
+
+            <section className="card">
+              <h2>Simulate a guest reply</h2>
+              <p className="sub">For demos: type what a guest would write and see how the AI reads it. Works while the window is open.</p>
+              <div className="form">
+                <select value={gid} onChange={(e) => setGid(e.target.value)}>
+                  <option value="">Choose guest…</option>
+                  {run.guests.map((g) => <option key={g.guest_id} value={g.guest_id}>{g.guest_id} · {g.name}</option>)}
+                </select>
+                <input type="text" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && simulate()} placeholder="Yes, bringing my wife, she's vegetarian" />
+                <button className="btn" onClick={simulate} disabled={!open || !gid || !text.trim()}>Send reply</button>
+              </div>
+              {last && <pre>{last.ignored ? 'Ignored: the RSVP window is closed.' : JSON.stringify(last.parsed ?? last, null, 2)}</pre>}
+            </section>
+
+            <section className="card">
+              <h2>Activity</h2>
+              <p className="sub">Every email sent and every reply received, newest first.</p>
+              <div className="timeline">
+                {[...run.log].reverse().map((l, i) => (
+                  <div className="ev" key={i}>
+                    <time>{fmt(l.at)}</time>
+                    <div>
+                      {l.type === 'email' && <><span className={`tag ${l.kind}`}>{l.kind}</span>to {l.to}{!l.ok && <b style={{ color: '#b42318' }}> · FAILED</b>}{l.dryRun && ' · dry run'}<code>{l.subject}</code></>}
+                      {l.type === 'reply' && <><span className="tag reply">Reply {l.guest_id}</span>“{l.text}”<code>{JSON.stringify(l.parsed)}</code></>}
+                      {(l.type === 'info' || l.type === 'error') && <span>{l.message}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+    </>
   );
 }
