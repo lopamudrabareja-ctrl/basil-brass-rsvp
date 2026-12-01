@@ -23,7 +23,7 @@ Excel in -> invites out -> guests reply -> Gemini reads each reply -> code appli
 
 ## Build vs buy
 - **Built (the core differentiator):** understanding free-text replies safely, the seating rules, the host report, and the guardrails around them.
-- **Bought / rented (standard plumbing):** hosting (Vercel), storage (Upstash Redis), email transport (Gmail SMTP/IMAP), the language model (Gemini) and the scheduler (cron-job.org). None of these is what a host comes for, and each can be swapped cheaply (for example Resend for sending, a different LLM behind `lib/ai.js`).
+- **Bought / rented (standard plumbing):** hosting (Vercel), storage (Neon Postgres), email transport (Gmail SMTP/IMAP), the language model (Gemini) and the scheduler (cron-job.org). None of these is what a host comes for, and each can be swapped cheaply (for example Resend for sending, a different LLM behind `lib/ai.js`).
 - **Known trade-off:** Gmail app passwords are the most fragile part. For production, send through a transactional provider such as Resend and keep Gmail only for reading replies.
 
 ## Guardrails (accuracy first)
@@ -44,7 +44,7 @@ Excel in -> invites out -> guests reply -> Gemini reads each reply -> code appli
 | Recoverable | After close the host can cancel a seat or promote a waitlisted guest (with an updated headcount), and export a CSV. |
 
 ## Stack
-Next.js 15 (App Router) on Vercel, Gmail SMTP/IMAP, Gemini, Upstash Redis. `GET /api/tick` does all timed work (reply polling, reminders, closing) and is called every minute by cron-job.org; the dashboard also polls it while open.
+Next.js 15 (App Router) on Vercel, **Neon (Postgres)** for all runs, guests, email logs and reports (schema in `db/schema.sql`, created automatically), Gmail SMTP/IMAP, Gemini. Upstash Redis and in-memory storage remain as fallbacks if Neon is not configured. `GET /api/tick` does all timed work (reply polling, reminders, closing) and is called every minute by cron-job.org; the dashboard also polls it while open.
 
 ## Run it
 ```
@@ -52,4 +52,4 @@ npm install
 npm test        # logic tests with fake mail, AI and clock
 npm run build
 ```
-Env vars: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `GEMINI_API_KEY`, and `KV_REST_API_URL` / `KV_REST_API_TOKEN` (added by Upstash). Without mail credentials it runs in dry-run mode.
+Env vars: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `GEMINI_API_KEY`, and `DATABASE_URL` (added by the Neon integration in Vercel). Optional fallback: `KV_REST_API_URL` / `KV_REST_API_TOKEN` (Upstash). Without mail credentials it runs in dry-run mode.
