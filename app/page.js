@@ -19,6 +19,8 @@ export default function Home() {
   const [now, setNow] = useState(Date.now());
   const [showRate, setShowRate] = useState(70);
   const [seatMsg, setSeatMsg] = useState(null);
+  const [armed, setArmed] = useState('');
+  const arm = (key, fn) => { if (armed === key) { setArmed(''); fn(); } else { setArmed(key); setTimeout(() => setArmed((a) => (a === key ? '' : a)), 5000); } };
 
   const load = useCallback(async (id) => {
     try {
@@ -61,12 +63,10 @@ export default function Home() {
     setLast(await r.json()); setText(''); load(run.id);
   }
   async function closeNow() {
-    if (!run || !confirm('Close the RSVP window now? Final emails will be sent.')) return;
+    if (!run) return;
     await fetch(`/api/runs/${run.id}/close`, { method: 'POST' }); load(run.id);
   }
   async function seatAction(guest_id, action) {
-    const verb = action === 'cancel' ? 'Cancel the seats for' : 'Promote from the waitlist:';
-    if (!confirm(`${verb} ${guest_id}? An updated headcount is emailed to the host${action === 'promote' ? ' and the guest is told they are confirmed' : ''}.`)) return;
     const r = await fetch(`/api/runs/${run.id}/seat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guest_id, action }) });
     const j = await r.json();
     setSeatMsg(j.ok ? { ok: true, text: j.optedOutNote || 'Done. Updated headcount sent to the host.' } : { ok: false, text: (j.errors || ['Failed']).join(' ') });
@@ -91,6 +91,8 @@ export default function Home() {
       if (open && g.vip && g.response === 'none') attention.push({ tone: 'bad', text: `VIP ${g.name} (${g.guest_id}) has not replied. The host will be escalated at close; consider a personal call now.` });
       if (open && g.response === 'unclear') attention.push({ tone: 'warn', text: `${g.name} (${g.guest_id}) gave an unclear answer. One clarification was sent; unanswered counts as not attending.` });
       if (diets.length && g.response === 'attending') attention.push({ tone: 'bad', text: `${g.name} (${g.guest_id}) has an allergy (${diets.join(', ')}). Tell the caterer; allergies are safety-critical.` });
+      const lastRead = g.replies?.length ? g.replies[g.replies.length - 1].parsed : null;
+      if (lastRead?.source === 'rules') attention.push({ tone: 'warn', text: `${g.name} (${g.guest_id}): the AI was unavailable, so this reply was read by the simple backup reader. Double-check it.` });
       if (g.optedOut) attention.push({ tone: 'info', text: `${g.name} (${g.guest_id}) asked not to be emailed again. Contact them personally if needed.` });
     }
     const failed = run.log.filter((l) => l.type === 'email' && !l.ok).length;
@@ -125,14 +127,14 @@ export default function Home() {
             <a className="link" href="/BasilBrass_Input_Template.xlsx">Download sample template</a>
           </form>
           {result && !result.ok && (
-            <div className="alert err">
+            <div className="alert err" role="alert" data-result="rejected">
               <b>Upload rejected. No guest emails were sent{result.host_notified ? ' (the host was notified by email)' : ''}.</b>
               <ul>{(result.errors || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
           )}
           {result && result.ok && (
-            <div className="alert okk">
-              <b>Run started: {result.run_id}</b><br />
+            <div className="alert okk" role="status" data-result="accepted">
+              <b>Upload accepted. Run started: {result.run_id}</b><br />
               {result.guests} guests · {result.invites_sent} invites sent · {result.invites_failed} failed · closes {new Date(result.close_at).toLocaleTimeString()}
               {result.warnings?.length > 0 && <div className="alert warn"><ul>{result.warnings.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
             </div>
@@ -172,7 +174,7 @@ export default function Home() {
               </div>
               <div className="actions">
                 <button className="btn ghost" onClick={tick}>Check inbox &amp; run timers now</button>
-                <button className="btn danger" onClick={closeNow} disabled={!open}>Close window now (demo)</button>
+                <button className="btn danger" onClick={() => arm('close', closeNow)} disabled={!open}>{armed === 'close' ? 'Click again to confirm' : 'Close window now (demo)'}</button>
               </div>
             </section>
 
@@ -229,8 +231,8 @@ export default function Home() {
                       <td>{g.remindersSent} / 2</td>
                       <td>{g.optedOut ? 'Yes' : '—'}</td>
                       {run.report && <td>
-                        {lineOf(g.guest_id)?.status === 'ATTENDING' && <button className="btn danger sm" onClick={() => seatAction(g.guest_id, 'cancel')}>Cancel seat</button>}
-                        {lineOf(g.guest_id)?.status === 'WAITLISTED' && <button className="btn sm" onClick={() => seatAction(g.guest_id, 'promote')}>Promote</button>}
+                        {lineOf(g.guest_id)?.status === 'ATTENDING' && <button className="btn danger sm" onClick={() => arm('c' + g.guest_id, () => seatAction(g.guest_id, 'cancel'))}>{armed === 'c' + g.guest_id ? 'Confirm?' : 'Cancel seat'}</button>}
+                        {lineOf(g.guest_id)?.status === 'WAITLISTED' && <button className="btn sm" onClick={() => arm('p' + g.guest_id, () => seatAction(g.guest_id, 'promote'))}>{armed === 'p' + g.guest_id ? 'Confirm?' : 'Promote'}</button>}
                       </td>}
                     </tr>
                   ))}</tbody>
@@ -271,7 +273,7 @@ export default function Home() {
                     <time>{fmt(l.at)}</time>
                     <div>
                       {l.type === 'email' && <><span className={`tag ${l.kind}`}>{l.kind}</span>to {l.to}{!l.ok && <b style={{ color: '#b42318' }}> · FAILED</b>}{l.dryRun && ' · dry run'}<code>{l.subject}</code></>}
-                      {l.type === 'reply' && <><span className="tag reply">Reply {l.guest_id}</span>“{l.text}”<code>{JSON.stringify(l.parsed)}</code></>}
+                      {l.type === 'reply' && <><span className="tag reply">Reply {l.guest_id}</span>“{l.text}”{l.parsed?.reason && <em style={{ display: 'block', color: '#7a7766', marginTop: 4 }}>Evidence: “{l.parsed.reason}”</em>}<code>{JSON.stringify(l.parsed)}</code></>}
                       {(l.type === 'info' || l.type === 'error') && <span>{l.message}</span>}
                     </div>
                   </div>

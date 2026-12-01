@@ -21,6 +21,28 @@ Excel in -> invites out -> guests reply -> Gemini reads each reply -> code appli
 - **Cancel a seat / promote from the waitlist** after close (host-triggered; sends an updated headcount and tells the promoted guest).
 - **CSV export** of the final report.
 
+## Build vs buy
+- **Built (the core differentiator):** understanding free-text replies safely, the seating rules, the host report, and the guardrails around them.
+- **Bought / rented (standard plumbing):** hosting (Vercel), storage (Upstash Redis), email transport (Gmail SMTP/IMAP), the language model (Gemini) and the scheduler (cron-job.org). None of these is what a host comes for, and each can be swapped cheaply (for example Resend for sending, a different LLM behind `lib/ai.js`).
+- **Known trade-off:** Gmail app passwords are the most fragile part. For production, send through a transactional provider such as Resend and keep Gmail only for reading replies.
+
+## Guardrails (accuracy first)
+- Invalid files are rejected with every problem listed; nothing is sent to guests. Odd-but-valid files (different header spelling, numeric ids, TRUE/Y/1 for VIP) are accepted.
+- AI output is sanitised in code: plus-ones are capped, dietary counts cannot exceed the party, labels are normalised, and the reply is treated as data, never as instructions.
+- If the AI is down, a keyword fallback keeps the run going and flags those replies for the host to double-check.
+- Seating is deterministic code: VIPs first, then reply order (ties broken by arrival order), skipping parties that do not fit.
+- A failed invite is retried (up to 3 times), no reminder goes out before the invite has landed, and a run is saved before any email is sent so a timeout never loses it.
+- Nobody who declined or opted out is emailed again; at most 2 reminders; exactly one clarification.
+
+## Trust principles
+| Principle | What the app does |
+|---|---|
+| Predictable | The invite tells guests about the reminders and what "no reply" means. The host sees every state and countdown. |
+| Honest | Each reading shows its source (Gemini or backup reader); backup readings are flagged. No fake confidence. |
+| Verifiable | The activity log shows every email and reply, the AI's JSON and the exact words it based its answer on. |
+| Responsive | The "Needs attention" panel surfaces VIPs, unclear replies, allergies and failures for a human. The system never contacts the caterer. |
+| Recoverable | After close the host can cancel a seat or promote a waitlisted guest (with an updated headcount), and export a CSV. |
+
 ## Stack
 Next.js 15 (App Router) on Vercel, Gmail SMTP/IMAP, Gemini, Upstash Redis. `GET /api/tick` does all timed work (reply polling, reminders, closing) and is called every minute by cron-job.org; the dashboard also polls it while open.
 
