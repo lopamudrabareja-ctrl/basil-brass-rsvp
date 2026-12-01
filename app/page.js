@@ -107,15 +107,17 @@ export default function Home() {
       <header className="hero">
         <div className="wrap">
           <div className="brand"><div className="mark">B</div><b>Basil &amp; Brass Events</b></div>
-          <h1>RSVPs that run themselves</h1>
-          <p>Upload your guest list. The agent emails every guest, reads their replies, follows up, seats people by the rules, and sends you a clean final headcount.</p>
+          <div className="eyebrow">The Guest List</div>
+          <h1>One headcount <em>everyone</em> agrees on</h1>
+          <div className="rule" />
+          <p>Caterer, venue and host, all reading the same number. Upload your guest list; the agent invites, follows up, reads every reply and seats people by the rules.</p>
           <div className="steps"><span><i>1</i>Upload list</span><span><i>2</i>Guests reply by email</span><span><i>3</i>AI reads, code decides</span><span><i>4</i>Final headcount to host</span></div>
         </div>
       </header>
 
       <main className="wrap">
         <section className="card">
-          <h2>Upload guest list</h2>
+          <div className="eyebrow">Step one</div><h2>Upload your guest list</h2>
           <p className="sub">An .xlsx with a <b>Guests</b> sheet and an <b>Event</b> sheet. Problems are reported here and emailed to the host; no guest is contacted until the file is valid.</p>
           <form onSubmit={upload} className="drop">
             <input type="file" name="file" accept=".xlsx" onChange={(e) => setFileName(e.target.files[0]?.name || '')} />
@@ -138,6 +140,7 @@ export default function Home() {
         </section>
 
         <section className="card">
+          <div className="eyebrow">Your events</div>
           <h2>Runs</h2>
           <p className="sub">Each upload is its own run. Select one to follow it.</p>
           {runs.length === 0 && <div className="empty">No runs yet. Upload a guest list above.</div>}
@@ -155,14 +158,14 @@ export default function Home() {
             <section className="card">
               <div className="head">
                 <div>
-                  <h2>{run.event.event_name}</h2>
+                  <div className="eyebrow">{run.event.event_id}</div><h2>{run.event.event_name}</h2>
                   <p className="sub" style={{ margin: '4px 0 0' }}>{run.event.event_id} · host {run.event.host_email} · reminders every {run.event.reminder_gap_minutes} min · {run.id}</p>
                   <span className={`pill ${open ? 'open' : 'closed'}`} style={{ marginTop: 10 }}>{open ? 'Open for RSVPs' : 'Closed'}</span>
                 </div>
                 {open && <div className="timer"><small>Closes in</small>{String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}</div>}
               </div>
               <div className="stats">
-                <div className="stat"><b>{run.guests.length}</b><span>Guests invited</span></div>
+                <div className="stat"><b>{run.guests.length}</b><span>Invited</span></div>
                 <div className="stat"><b>{replied}</b><span>Replied</span></div>
                 <div className="stat"><b>{seats} / {cap}</b><span>Seats claimed</span><div className="bar"><div style={{ width: `${Math.min(100, cap ? (seats / cap) * 100 : 0)}%` }} /></div></div>
                 <div className="stat"><b>{reminders}</b><span>Reminders sent</span></div>
@@ -174,14 +177,14 @@ export default function Home() {
             </section>
 
             <section className="card">
-              <h2>Needs your attention</h2>
+              <div className="eyebrow">Host desk</div><h2>Needs your attention</h2>
               <p className="sub">Things a host would otherwise have to hunt for.</p>
               {attention.length === 0 && <div className="empty">Nothing needs attention right now.</div>}
               {attention.map((a, i) => <div key={i} className={`note ${a.tone}`}>{a.text}</div>)}
             </section>
 
             <section className="card">
-              <h2>Catering planner</h2>
+              <div className="eyebrow">For the caterer</div><h2>Catering planner</h2>
               {open ? (
                 <>
                   <p className="sub">What to tell the caterer if you had to decide now. Final numbers come from the report when the window closes.</p>
@@ -211,6 +214,7 @@ export default function Home() {
             </section>
 
             <section className="card">
+              <div className="eyebrow">The roster</div>
               <h2>Guests</h2>
               <div className="tablewrap">
                 <table>
@@ -237,6 +241,7 @@ export default function Home() {
 
             {run.report && (
               <section className="card">
+                <div className="eyebrow">Sent to the host</div>
                 <h2>Final report</h2>
                 <p className="sub">Exactly what the host receives, with subject <b>[{run.event.event_id}] Final headcount</b>.</p>
                 <pre>{reportText}</pre>
@@ -244,7 +249,7 @@ export default function Home() {
             )}
 
             <section className="card">
-              <h2>Simulate a guest reply</h2>
+              <div className="eyebrow">Demo</div><h2>Simulate a guest reply</h2>
               <p className="sub">For demos: type what a guest would write and see how the AI reads it. Works while the window is open.</p>
               <div className="form">
                 <select value={gid} onChange={(e) => setGid(e.target.value)}>
@@ -258,7 +263,7 @@ export default function Home() {
             </section>
 
             <section className="card">
-              <h2>Activity</h2>
+              <div className="eyebrow">Every email and reply</div><h2>Activity</h2>
               <p className="sub">Every email sent and every reply received, newest first.</p>
               <div className="timeline">
                 {[...run.log].reverse().map((l, i) => (
